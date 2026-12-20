@@ -54,3 +54,11 @@ jobs:
           name: lint-reports
           path: app/build/reports/lint-results-*.html
           if-no-files-found: ignore
+
+      - name: Upload debug APK
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonlight-debug-apk
+          path: app/build/outputs/apk/nonRoot/debug/*.apk
+          if-no-files-found: warn

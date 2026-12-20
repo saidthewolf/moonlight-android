@@ -514,6 +514,15 @@ public class PreferenceConfiguration {
         }
         else {
             // Use the new preference location
+            if (!prefs.contains(RESOLUTION_PREF_STRING) &&
+                    context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+                // TV boxes like the onn 4K Pro drive a 4K panel and decode 1080p60 HEVC with
+                // far less latency than 4K, so default living-room devices to 1080p60.
+                prefs.edit()
+                        .putString(RESOLUTION_PREF_STRING, "1920x1080")
+                        .putString(FPS_PREF_STRING, "60")
+                        .apply();
+            }
             String resStr = prefs.getString(RESOLUTION_PREF_STRING, PreferenceConfiguration.DEFAULT_RESOLUTION);
 
             // Convert legacy resolution strings to the new style
