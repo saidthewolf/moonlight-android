@@ -101,9 +101,23 @@ public class AndroidAudioRenderer implements AudioRenderer {
         // We'll try the small buffer size first and if it fails,
         // use the recommended larger buffer size.
 
+        // Amlogic boxes (onn 4K Pro, etc.) route PCM through Dolby MS12, which drains the
+        // AudioTrack in ~150 ms bursts. With Moonlight's tiny buffer every write blocks, the
+        // pending queue overflows, and 150-650 ms of audio gets dropped every few seconds.
+        // Give the track room for those bursts instead.
+        boolean amlogic = isAmlogicDevice();
+        if (amlogic) {
+            LimeLog.info("Amlogic device detected: using a large audio buffer for the MS12 mixer");
+        }
+
         for (int i = 0; i < 4; i++) {
             boolean lowLatency;
             int bufferSize;
+
+            if (amlogic && (i == 0 || i == 2)) {
+                // Skip the small-buffer attempts
+                continue;
+            }
 
             // We will try:
             // 1) Small buffer, low latency mode
@@ -138,6 +152,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
                             channelConfig,
                             AudioFormat.ENCODING_PCM_16BIT),
                             bytesPerFrame * 2);
+
+                    if (amlogic) {
+                        // ~250 ms of audio
+                        bufferSize = Math.max(bufferSize, (sampleRate / 4) * audioConfiguration.channelCount * 2);
+                    }
 
                     // Round to next frame
                     bufferSize = (((bufferSize + (bytesPerFrame - 1)) / bytesPerFrame) * bytesPerFrame);
@@ -183,6 +202,15 @@ public class AndroidAudioRenderer implements AudioRenderer {
         }
 
         return 0;
+    }
+
+    private static boolean isAmlogicDevice() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                Build.SOC_MANUFACTURER != null &&
+                Build.SOC_MANUFACTURER.toLowerCase().contains("amlogic")) {
+            return true;
+        }
+        return Build.HARDWARE != null && Build.HARDWARE.toLowerCase().contains("amlogic");
     }
 
     @Override
