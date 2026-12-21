@@ -492,13 +492,24 @@ public class MediaCodecHelper {
                 !isAdreno620;
     }
 
+    // Codec2 Amlogic decoders on newer SoCs (S905X5M in the onn 4K Pro, S905Y4, etc.) decode every
+    // frame but present only a few per second when KEY_LOW_LATENCY is set, and HEVC RFI corrupts
+    // their state after packet loss. See ClassicOldSong/moonlight-android#603 and
+    // moonlight-stream/moonlight-android#1546.
+    private static boolean isCodec2Amlogic(String decoderName) {
+        return decoderName.toLowerCase().startsWith("c2.amlogic");
+    }
+
     public static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, int tryNumber) {
         // Options here should be tried in the order of most to least risky. The decoder will use
         // the first MediaFormat that doesn't fail in configure().
 
         boolean setNewOption = false;
 
-        if (tryNumber < 1) {
+        if (tryNumber < 1 && isCodec2Amlogic(decoderInfo.getName())) {
+            LimeLog.info("Skipping KEY_LOW_LATENCY for Codec2 Amlogic decoder: " + decoderInfo.getName());
+        }
+        else if (tryNumber < 1) {
             // Official Android 11+ low latency option (KEY_LOW_LATENCY).
             videoFormat.setInteger("low-latency", 1);
             setNewOption = true;
@@ -679,6 +690,11 @@ public class MediaCodecHelper {
         // for some decoders due to the number of references frames being > 1. Old Amlogic
         // decoders are known to have this problem.
         //
+        if (isCodec2Amlogic(decoderInfo.getName())) {
+            LimeLog.info("Disabling HEVC RFI for Codec2 Amlogic decoder");
+            return false;
+        }
+
         // If the decoder supports FEATURE_LowLatency or any vendor low latency option,
         // we will use that as an indication that it can handle HEVC RFI without excessively
         // buffering frames.
