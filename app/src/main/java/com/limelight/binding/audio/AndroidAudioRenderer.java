@@ -216,9 +216,18 @@ public class AndroidAudioRenderer implements AudioRenderer {
             drainQueue = new ArrayBlockingQueue<>(DRAIN_QUEUE_FRAMES);
             draining = true;
             drainThread = new Thread(() -> {
+                long lastLogMs = 0;
+                int maxFill = 0;
                 while (draining) {
                     try {
                         short[] frame = drainQueue.take();
+                        maxFill = Math.max(maxFill, drainQueue.size() + 1);
+                        long now = android.os.SystemClock.uptimeMillis();
+                        if (now - lastLogMs >= 1000) {
+                            LimeLog.info("Audio drain queue max fill: " + maxFill + "/" + DRAIN_QUEUE_FRAMES);
+                            lastLogMs = now;
+                            maxFill = 0;
+                        }
                         track.write(frame, 0, frame.length);
                     } catch (InterruptedException e) {
                         return;
