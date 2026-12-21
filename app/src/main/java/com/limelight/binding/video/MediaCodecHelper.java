@@ -457,12 +457,7 @@ public class MediaCodecHelper {
                 testCodec = MediaCodec.createByCodecName(decoderName);
 
                 // See if any of the vendor parameters match ones we know about
-                boolean logAll = isDecoderInList(amlogicDecoderPrefixes, decoderName);
                 for (String supportedOption : testCodec.getSupportedVendorParameters()) {
-                    if (logAll) {
-                        // Log every Amlogic vendor parameter so new low latency keys can be found in logcat
-                        LimeLog.info(decoderName + " vendor parameter: " + supportedOption);
-                    }
                     for (String knownLowLatencyOption : knownVendorLowLatencyOptions) {
                         if (supportedOption.equalsIgnoreCase(knownLowLatencyOption)) {
                             LimeLog.info(decoderName + " supports known low latency option: " + supportedOption);
@@ -510,13 +505,7 @@ public class MediaCodecHelper {
 
             // If this decoder officially supports FEATURE_LowLatency, we will just use that alone
             // for try 0. Otherwise, we'll include it as best effort with other options.
-            //
-            // Amlogic decoders (onn 4K Pro, Chromecast with Google TV, etc.) are the exception:
-            // FEATURE_LowLatency alone still leaves 12-15 ms decode times, so we stack the
-            // Amlogic vendor extension and vdec-lowlatency on top of it in try 0. If configure()
-            // rejects the combination, later tries fall back as before.
-            if (decoderSupportsAndroidRLowLatency(decoderInfo, videoFormat.getString(MediaFormat.KEY_MIME)) &&
-                    !isDecoderInList(amlogicDecoderPrefixes, decoderInfo.getName())) {
+            if (decoderSupportsAndroidRLowLatency(decoderInfo, videoFormat.getString(MediaFormat.KEY_MIME))) {
                 return true;
             }
         }
