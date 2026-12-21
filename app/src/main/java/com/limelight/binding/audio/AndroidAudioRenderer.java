@@ -31,6 +31,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private Thread drainThread;
     private volatile boolean draining;
 
+    // Keep audio close to the picture: when more than ~100 ms is queued, drop 1 in 8
+    // incoming 5 ms frames until it's back down. That trims about 60 ms per second.
+    private static final int DRAIN_TARGET_FRAMES = 20;
+    private int trimCounter;
+
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
@@ -255,6 +260,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
         if (drainQueue != null) {
             // The native side reuses this array, so copy it. If the mixer has fallen more than
             // ~300 ms behind, drop the oldest frame rather than a whole burst.
+            if (drainQueue.size() > DRAIN_TARGET_FRAMES && (++trimCounter % 8) == 0) {
+                return;
+            }
             short[] copy = audioData.clone();
             while (!drainQueue.offer(copy)) {
                 drainQueue.poll();
