@@ -65,6 +65,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private ShortcutHelper shortcutHelper;
     private ComputerManagerService.ComputerManagerBinder managerBinder;
     private boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
+
+    // Open the game list automatically when there is exactly one paired PC, so the couch
+    // flow is: open Moonlight, pick a game. Only once per launch, so Back still reaches this screen.
+    private boolean autoOpenPending;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
             final ComputerManagerService.ComputerManagerBinder localBinder =
@@ -185,6 +189,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        autoOpenPending = savedInstanceState == null;
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
@@ -712,7 +718,22 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }
     }
     
+    private void maybeAutoOpenSinglePc(ComputerDetails details) {
+        if (!autoOpenPending || pcGridAdapter.getCount() != 1) {
+            return;
+        }
+        if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairState.PAIRED) {
+            autoOpenPending = false;
+            doAppList(details, false, false);
+        }
+    }
+
     private void updateComputer(ComputerDetails details) {
+        updateComputerEntry(details);
+        maybeAutoOpenSinglePc(details);
+    }
+
+    private void updateComputerEntry(ComputerDetails details) {
         ComputerObject existingEntry = null;
 
         for (int i = 0; i < pcGridAdapter.getCount(); i++) {

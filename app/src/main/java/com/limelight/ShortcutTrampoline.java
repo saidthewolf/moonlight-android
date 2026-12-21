@@ -35,7 +35,10 @@ public class ShortcutTrampoline extends Activity {
     private NvApp app;
     private ArrayList<Intent> intentStack = new ArrayList<>();
 
-    private int wakeHostTries = 10;
+    // Keep sending Wake-on-LAN until the PC answers or this much time passes. A PC waking
+    // from sleep answers in a few seconds, but a cold boot can take a minute or more.
+    private static final long WAKE_HOST_TIMEOUT_MS = 120000;
+    private long wakeHostDeadlineMs = 0;
     private ComputerDetails computer;
     private SpinnerDialog blockingLoadSpinner;
 
@@ -91,7 +94,15 @@ public class ShortcutTrampoline extends Activity {
                             }
 
                             // Try to wake the target PC if it's offline (up to some retry limit)
-                            if (details.state == ComputerDetails.State.OFFLINE && details.macAddress != null && --wakeHostTries >= 0) {
+                            if (wakeHostDeadlineMs == 0) {
+                                wakeHostDeadlineMs = android.os.SystemClock.elapsedRealtime() + WAKE_HOST_TIMEOUT_MS;
+                            }
+                            if (details.state == ComputerDetails.State.OFFLINE && details.macAddress != null &&
+                                    android.os.SystemClock.elapsedRealtime() < wakeHostDeadlineMs) {
+                                SpinnerDialog spinner = blockingLoadSpinner;
+                                if (spinner != null) {
+                                    spinner.setMessage(getResources().getString(R.string.wol_waking_pc));
+                                }
                                 try {
                                     // Make a best effort attempt to wake the target PC
                                     WakeOnLanSender.sendWolPacket(computer);
