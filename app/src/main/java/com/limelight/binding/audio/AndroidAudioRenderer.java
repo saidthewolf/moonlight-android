@@ -13,12 +13,23 @@ import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import java.util.concurrent.ArrayBlockingQueue;
+
 public class AndroidAudioRenderer implements AudioRenderer {
 
     private final Context context;
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+
+    // On Amlogic boxes (onn 4K Pro), AudioTrack.write() into the Dolby MS12 mixer blocks for
+    // ~150 ms at a time. Writing from the decode thread then backs up moonlight-common-c's
+    // 30-packet queue, which flushes 150-300 ms of audio at once. Instead we hand decoded
+    // frames to a dedicated drain thread through a bounded queue, so decoding never blocks.
+    private static final int DRAIN_QUEUE_FRAMES = 60; // ~300 ms of 5 ms Opus frames
+    private ArrayBlockingQueue<short[]> drainQueue;
+    private Thread drainThread;
+    private volatile boolean draining;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
@@ -201,6 +212,23 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return -2;
         }
 
+        if (amlogic) {
+            drainQueue = new ArrayBlockingQueue<>(DRAIN_QUEUE_FRAMES);
+            draining = true;
+            drainThread = new Thread(() -> {
+                while (draining) {
+                    try {
+                        short[] frame = drainQueue.take();
+                        track.write(frame, 0, frame.length);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }, "Audio drain");
+            drainThread.setPriority(Thread.MAX_PRIORITY);
+            drainThread.start();
+        }
+
         return 0;
     }
 
@@ -215,6 +243,16 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void playDecodedAudio(short[] audioData) {
+        if (drainQueue != null) {
+            // The native side reuses this array, so copy it. If the mixer has fallen more than
+            // ~300 ms behind, drop the oldest frame rather than a whole burst.
+            short[] copy = audioData.clone();
+            while (!drainQueue.offer(copy)) {
+                drainQueue.poll();
+            }
+            return;
+        }
+
         // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
         if (MoonBridge.getPendingAudioDuration() < 40) {
             // This will block until the write is completed. That can cause a backlog
@@ -252,6 +290,16 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void cleanup() {
+        if (drainThread != null) {
+            draining = false;
+            drainThread.interrupt();
+            try {
+                drainThread.join(500);
+            } catch (InterruptedException ignored) {}
+            drainThread = null;
+            drainQueue = null;
+        }
+
         // Immediately drop all pending data
         track.pause();
         track.flush();
